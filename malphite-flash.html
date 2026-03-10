@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>Flash Dodge</title>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Rajdhani:wght@600;700&family=Noto+Sans+KR:wght@400;700&display=swap');
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:#050807;display:flex;align-items:center;justify-content:center;
+  height:100vh;overflow:hidden;font-family:'Rajdhani',sans-serif;cursor:crosshair}
+#wrap{position:relative;width:800px;height:520px}
+canvas{display:block;border-radius:4px;
+  box-shadow:0 0 0 1px rgba(255,255,255,0.07),0 0 50px rgba(0,150,80,0.1)}
+#hud{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none}
+#info{position:absolute;top:12px;left:14px;display:flex;flex-direction:column;gap:4px}
+#sc{color:#c8a03c;font-size:20px;font-weight:700;letter-spacing:1px;text-shadow:0 0 8px rgba(200,160,60,0.5)}
+#rn{color:#5a9a70;font-size:11px;letter-spacing:3px}
+#lv{display:flex;gap:5px;margin-top:3px}
+.pip{width:14px;height:14px;border-radius:50%;background:#e74c3c;
+  box-shadow:0 0 7px #e74c3c;transition:all .3s}
+.pip.off{background:#1e0a0a;box-shadow:none}
+#bar{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);
+  display:flex;flex-direction:column;align-items:center;gap:3px}
+#fb{width:52px;height:52px;border-radius:4px;border:2px solid #c8a03c;
+  background:#080d0a;display:flex;align-items:center;justify-content:center;
+  font-size:20px;position:relative;overflow:hidden;
+  box-shadow:0 0 14px rgba(200,160,60,0.4);transition:border-color .15s,opacity .15s}
+#fb.off{border-color:#2a2a2a;box-shadow:none}
+#fb.dim{border-color:#444;box-shadow:none;opacity:0.5}
+#fc{position:absolute;bottom:0;left:0;width:100%;
+  background:rgba(0,0,0,0.75);transition:height .08s linear}
+#fn{position:absolute;font-size:12px;font-weight:700;color:#fff;z-index:2}
+#fk{font-size:10px;color:#555;letter-spacing:2px}
+#ov{position:absolute;top:0;left:0;width:100%;height:100%;
+  background:rgba(3,7,5,0.94);display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:16px;
+  border-radius:4px;pointer-events:all}
+#ov h1{font-size:48px;font-weight:700;color:#6ec89a;letter-spacing:8px;
+  text-shadow:0 0 28px rgba(110,200,154,0.45)}
+.sub{color:#c8a03c;font-size:11px;letter-spacing:4px;margin-top:-10px}
+.desc{color:#6a8a78;font-family:'Noto Sans KR',sans-serif;font-size:13px;
+  text-align:center;line-height:2.1;max-width:380px}
+.desc b{color:#6ec89a}.desc em{color:#c8a03c;font-style:normal}
+#btn{margin-top:4px;padding:11px 44px;
+  background:linear-gradient(135deg,#164d2c,#0c3019);
+  border:1px solid #6ec89a;border-radius:3px;color:#6ec89a;
+  font-family:'Rajdhani',sans-serif;font-size:19px;font-weight:700;
+  letter-spacing:4px;cursor:pointer;
+  box-shadow:0 0 18px rgba(110,200,154,0.2);transition:all .18s}
+#btn:hover{box-shadow:0 0 28px rgba(110,200,154,0.5);transform:scale(1.04)}
+.rw{color:#4fc3f7;text-shadow:0 0 18px #4fc3f7;font-size:26px;font-weight:700;letter-spacing:2px}
+.rl{color:#ef5350;text-shadow:0 0 18px #ef5350;font-size:26px;font-weight:700;letter-spacing:2px}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="c" width="800" height="520"></canvas>
+  <div id="hud">
+    <div id="info">
+      <div id="sc">SCORE <span id="sv">0</span></div>
+      <div id="rn">ROUND <span id="rv">1</span></div>
+      <div id="lv">
+        <div class="pip" id="p1"></div>
+        <div class="pip" id="p2"></div>
+        <div class="pip" id="p3"></div>
+      </div>
+    </div>
+    <div id="bar">
+      <div id="fb">
+        <span style="z-index:2">⚡</span>
+        <div id="fc" style="height:0%"></div>
+        <div id="fn"></div>
+      </div>
+      <div id="fk">F</div>
+    </div>
+  </div>
+  <div id="ov">
+    <h1>FLASH DODGE</h1>
+    <div class="sub">말파이트 궁 회피</div>
+    <div class="desc">
+      <b>말파이트</b>가 갑자기 궁극기로 돌진합니다!<br>
+      <em>마우스 방향</em>으로 <em>[F]</em> 점멸 회피<br>
+      말파이트도 <em>점멸</em>을 씁니다 · 생명 3개<br>
+      <em>날아오는 순간에만</em> 점멸 가능
+    </div>
+    <button id="btn" onclick="startGame()">PLAY</button>
+  </div>
+</div>
+<script>
+'use strict';
+
+const cv = document.getElementById('c');
+const cx = cv.getContext('2d');
+const W = 800, H = 520, LANE = H / 2;
+const PR = 20, MR = 24;
+const FLASH_CD  = 2000;
+const FLASH_RNG = 150;
+const HIT_DIST  = (PR + MR) * 0.85;
+
+// ─── game state ──────────────────────────────────────────
+// gs: 'idle' | 'waiting' | 'windup' | 'flying' | 'landed' | 'over'
+let gs = 'idle';
+let lives, score, round, fcd;
+let mouse = { x: W/2, y: H/2 };
+
+// ─── unit positions ──────────────────────────────────────
+let Px, Py;          // player
+let Mx, My;          // malphite (visual/actual)
+
+// ─── ult data ─────────────────────────────────────────────
+// Key insight: malphite interpolates between sx/sy → tx/ty over dur ms.
+// tx/ty are locked at launch. Malphite flash ONLY changes the visual Mx/My
+// and recalculates sx/sy so lerp still ends at the same tx/ty.
+let ultSX, ultSY;    // lerp start
+let ultTX, ultTY;    // lerp end — LOCKED at launch, never changes
+let ultT  = 0;       // elapsed ms
+let ultDur= 0;       // total ms
+let ultMF = false;   // did malf flash already?
+let ultMFC= 0;       // malf flash chance
+
+// ─── timers ───────────────────────────────────────────────
+let waitTimer = 0, waitDur = 0;
+let wuTimer   = 0, wuDur   = 0;
+let postTimer = 0;   // delay after landing
+
+// ─── visuals ──────────────────────────────────────────────
+let parts   = [];
+let rings   = [];
+let trail   = [];
+let Pfp     = [];    // player flash particles
+let Mfp     = [];    // malphite flash particles
+let shockOn = false, shockX = 0, shockY = 0, shockR = 0;
+let shakeT  = 0, shakeA = 0;
+let Pfa = 0;         // player flash ring anim (0→1)
+let Pha = 0;         // player hit anim
+
+let lastT = 0;
+
+// ─── static background ───────────────────────────────────
+const bgC = document.createElement('canvas');
+bgC.width = W; bgC.height = H;
+(function () {
+  const b = bgC.getContext('2d');
+  b.fillStyle = '#0b1410'; b.fillRect(0, 0, W, H);
+  for (let x = 0; x < W; x += 44)
+    for (let y = 0; y < H; y += 44) {
+      b.fillStyle = ((x/44 + y/44) % 2 === 0)
+        ? 'rgba(255,255,255,0.013)' : 'rgba(0,0,0,0.033)';
+      b.fillRect(x, y, 44, 44);
+    }
+  const lh = 100, ly = LANE - lh/2;
+  const g = b.createLinearGradient(0, ly, 0, ly+lh);
+  g.addColorStop(0,   'rgba(18,48,22,0)');
+  g.addColorStop(0.5, 'rgba(14,36,16,0.6)');
+  g.addColorStop(1,   'rgba(18,48,22,0)');
+  b.fillStyle = g; b.fillRect(0, ly, W, lh);
+  b.strokeStyle = 'rgba(55,120,55,0.14)'; b.lineWidth = 1.4; b.setLineDash([9,7]);
+  [ly, ly+lh].forEach(y => { b.beginPath(); b.moveTo(0,y); b.lineTo(W,y); b.stroke(); });
+  b.setLineDash([]);
+  [[22,LANE],[W-22,LANE]].forEach(([tx,ty]) => {
+    b.strokeStyle='rgba(200,160,60,0.25)'; b.lineWidth=1.5; b.strokeRect(tx-11,ty-11,22,22);
+    b.fillStyle='rgba(200,160,60,0.045)'; b.fillRect(tx-11,ty-11,22,22);
+  });
+  [[120,95],[680,430],[200,420],[600,100],[350,82],[430,438]].forEach(([tx,ty])=>{
+    b.fillStyle='rgba(14,68,22,0.5)'; b.beginPath(); b.arc(tx,ty,16,0,Math.PI*2); b.fill();
+    b.fillStyle='rgba(18,85,28,0.32)'; b.beginPath(); b.arc(tx-4,ty-4,9,0,Math.PI*2); b.fill();
+  });
+  const v = b.createRadialGradient(W/2,H/2,H*.24,W/2,H/2,H*.76);
+  v.addColorStop(0,'rgba(0,0,0,0)'); v.addColorStop(1,'rgba(0,0,0,0.56)');
+  b.fillStyle = v; b.fillRect(0,0,W,H);
+})();
+
+// ─── draw functions ───────────────────────────────────────
+function drawMalf(x, y, flying) {
+  cx.save(); cx.translate(x, y);
+  cx.fillStyle = 'rgba(0,0,0,0.36)';
+  cx.beginPath(); cx.ellipse(0, MR*.54, MR*.84, MR*.3, 0,0,Math.PI*2); cx.fill();
+  if (flying) { cx.shadowColor='#88b8d8'; cx.shadowBlur=24; }
+  const g = cx.createRadialGradient(-7,-7,2,0,0,MR);
+  g.addColorStop(0,'#8aaec8'); g.addColorStop(.5,'#486880'); g.addColorStop(1,'#1c2c38');
+  cx.fillStyle = g;
+  cx.beginPath();
+  cx.moveTo(0,-MR); cx.lineTo(MR*.65,-MR*.5); cx.lineTo(MR,MR*.25);
+  cx.lineTo(MR*.45,MR); cx.lineTo(-MR*.55,MR); cx.lineTo(-MR,MR*.15);
+  cx.lineTo(-MR*.75,-MR*.55); cx.closePath(); cx.fill();
+  cx.shadowBlur = 0;
+  cx.strokeStyle='rgba(0,0,0,0.42)'; cx.lineWidth=1.5;
+  cx.beginPath(); cx.moveTo(-4,-14); cx.lineTo(3,-2); cx.lineTo(-2,9); cx.stroke();
+  cx.beginPath(); cx.moveTo(8,-11); cx.lineTo(13,2); cx.stroke();
+  const ec = flying ? '#ff5555' : '#cc2222';
+  cx.fillStyle=ec; cx.shadowColor=ec; cx.shadowBlur=8;
+  cx.beginPath(); cx.ellipse(-7,-6,4,3,.3,0,Math.PI*2); cx.fill();
+  cx.beginPath(); cx.ellipse(7,-6,4,3,-.3,0,Math.PI*2); cx.fill();
+  cx.shadowBlur=0; cx.restore();
+  Mfp.forEach(p => {
+    cx.save(); cx.globalAlpha=p.life;
+    cx.fillStyle=`rgba(100,190,255,${p.life})`;
+    cx.shadowColor='#4fc3f7'; cx.shadowBlur=5;
+    cx.beginPath(); cx.arc(p.x,p.y,Math.max(0,p.r),0,Math.PI*2); cx.fill(); cx.restore();
+  });
+}
+
+function drawPlayer(x, y) {
+  cx.save(); cx.translate(x, y);
+  cx.fillStyle='rgba(0,0,0,0.3)';
+  cx.beginPath(); cx.ellipse(0,PR*.58,PR*.76,PR*.27,0,0,Math.PI*2); cx.fill();
+  cx.strokeStyle='rgba(110,200,154,0.32)'; cx.lineWidth=1.5; cx.setLineDash([4,4]);
+  cx.beginPath(); cx.arc(0,0,PR+6,0,Math.PI*2); cx.stroke(); cx.setLineDash([]);
+  const g = cx.createRadialGradient(-5,-5,2,0,0,PR);
+  g.addColorStop(0,'#78cef0'); g.addColorStop(.5,'#285888'); g.addColorStop(1,'#0c1e30');
+  cx.fillStyle=g; cx.beginPath(); cx.arc(0,0,PR,0,Math.PI*2); cx.fill();
+  cx.strokeStyle='rgba(120,200,240,0.48)'; cx.lineWidth=1.5;
+  cx.beginPath(); cx.arc(0,0,PR*.52,0,Math.PI*2); cx.stroke();
+  cx.beginPath();
+  cx.moveTo(0,-PR*.48); cx.lineTo(0,PR*.48);
+  cx.moveTo(-PR*.48,0); cx.lineTo(PR*.48,0); cx.stroke();
+  if (Pfa > 0) {
+    cx.globalAlpha=Pfa; cx.strokeStyle='#c8a03c'; cx.lineWidth=2.5;
+    cx.shadowColor='#c8a03c'; cx.shadowBlur=16;
+    cx.beginPath(); cx.arc(0,0,PR+11,0,Math.PI*2); cx.stroke(); cx.shadowBlur=0;
+  }
+  cx.restore();
+  Pfp.forEach(p => {
+    cx.save(); cx.globalAlpha=p.life;
+    cx.fillStyle=`rgba(200,160,60,${p.life})`;
+    cx.shadowColor='#c8a03c'; cx.shadowBlur=6;
+    cx.beginPath(); cx.arc(p.x,p.y,Math.max(0,p.r),0,Math.PI*2); cx.fill(); cx.restore();
+  });
+}
+
+function drawPreview() {
+  // only show when actively flying AND flash is ready
+  if (gs !== 'flying' || fcd > 0) return;
+  const dx = mouse.x - Px, dy = mouse.y - Py;
+  const d  = Math.sqrt(dx*dx + dy*dy) || 1;
+  const cl = Math.min(d, FLASH_RNG);
+  const tx = Math.max(PR+3, Math.min(W-PR-3, Px + (dx/d)*cl));
+  const ty = Math.max(PR+3, Math.min(H-PR-3, Py + (dy/d)*cl));
+  cx.save();
+  cx.strokeStyle='rgba(200,160,60,0.16)'; cx.lineWidth=1; cx.setLineDash([5,5]);
+  cx.beginPath(); cx.arc(Px,Py,FLASH_RNG,0,Math.PI*2); cx.stroke(); cx.setLineDash([]);
+  cx.strokeStyle='rgba(200,160,60,0.38)'; cx.lineWidth=1.5; cx.setLineDash([6,4]);
+  cx.beginPath(); cx.moveTo(Px,Py); cx.lineTo(tx,ty); cx.stroke(); cx.setLineDash([]);
+  cx.globalAlpha=0.26; cx.strokeStyle='#c8a03c'; cx.lineWidth=2;
+  cx.beginPath(); cx.arc(tx,ty,PR,0,Math.PI*2); cx.stroke();
+  cx.globalAlpha=0.09; cx.fillStyle='#c8a03c';
+  cx.beginPath(); cx.arc(tx,ty,PR,0,Math.PI*2); cx.fill();
+  cx.restore();
+}
+
+// ─── particle helpers ─────────────────────────────────────
+function addParts(x, y, col, n, spd) {
+  for (let i = 0; i < n; i++) {
+    const a = Math.random()*Math.PI*2, s = spd*.4 + Math.random()*spd;
+    parts.push({ x,y, vx:Math.cos(a)*s, vy:Math.sin(a)*s,
+                 life:1, dec:.032+Math.random()*.027, r:2+Math.random()*3, col });
+  }
+}
+function addFP(arr, x, y) {
+  for (let i = 0; i < 20; i++) {
+    const a = Math.random()*Math.PI*2, s = 1.5 + Math.random()*4.5;
+    arr.push({ x,y, vx:Math.cos(a)*s, vy:Math.sin(a)*s,
+               life:1, dec:.05, r:1.5+Math.random()*2.5 });
+  }
+}
+function addRing(x, y) { rings.push({ x,y, r:8, a:1 }); }
+
+// ─── flash (player) ───────────────────────────────────────
+function doFlash() {
+  if (fcd > 0) return;
+  if (gs !== 'flying') return;   // ONLY when malf is in the air
+
+  const ox = Px, oy = Py;
+  const dx = mouse.x - Px, dy = mouse.y - Py;
+  const d  = Math.sqrt(dx*dx + dy*dy) || 1;
+  const cl = Math.min(d, FLASH_RNG);
+  Px = Math.max(PR+3, Math.min(W-PR-3, Px + (dx/d)*cl));
+  Py = Math.max(PR+3, Math.min(H-PR-3, Py + (dy/d)*cl));
+
+  // ultTX/TY stay unchanged — malphite still flies to original pos
+  fcd = FLASH_CD; Pfa = 1;
+  addFP(Pfp, ox, oy); addRing(ox, oy); addParts(ox, oy, '#c8a03c', 14, 4);
+}
+
+// ─── malf flash ───────────────────────────────────────────
+// Malphite teleports forward.  IMPORTANT: we do NOT reset ultT or change ultSX/SY.
+// Instead we just move Mx/My visually AND update ultSX/SY so that the lerp
+// still ends at the same ultTX/ultTY, but starts from the new position.
+// ultT is scaled so progress stays proportional.
+function doMalfFlash() {
+  if (ultMF) return;
+  ultMF = true;
+
+  const ox = Mx, oy = My;
+  const dx = ultTX - Mx, dy = ultTY - My;   // direction toward target
+  const d  = Math.sqrt(dx*dx + dy*dy);
+  if (d < 1) return;  // already at target, skip
+
+  const jump = Math.min(d * 0.6, 80 + Math.random()*60);  // jump up to 60% of remaining dist
+  const nx = Mx + (dx/d)*jump;
+  const ny = My + (dy/d)*jump;
+
+  addFP(Mfp, ox, oy); addRing(ox, oy); addParts(ox, oy, '#7caad0', 14, 4);
+
+  // Update lerp: new start = teleport dest, same end, rescale ultT so lerp is continuous
+  const newRemaining = d - jump;
+  const oldRemaining = d;
+  // New elapsed = ultT + how much the jump covers in time
+  const jumpFraction = jump / oldRemaining;  // fraction of remaining distance jumped
+  const remainingTime = ultDur - ultT;
+  // Keep remaining time proportional to remaining distance
+  const newRemainingTime = remainingTime * (1 - jumpFraction);
+  const newUltDur = ultT + Math.max(250, newRemainingTime);
+
+  Mx = nx; My = ny;
+  ultSX = nx; ultSY = ny;
+  // Rescale so at t=ultT the lerp position = nx,ny and at t=newUltDur it = ultTX,ultTY
+  // We do this by resetting ultT to 0 and adjusting ultDur
+  ultT   = 0;
+  ultDur = Math.max(250, newRemainingTime);
+}
+
+// ─── ult lifecycle ────────────────────────────────────────
+function launchFlight() {
+  // At this moment, lock target to current player pos — never changes after
+  ultSX = Mx; ultSY = My;
+  ultTX = Px; ultTY = Py;   // ← LOCKED
+  ultT  = 0;
+  ultDur = Math.max(500, 820 - round*24);
+  ultMF  = false;
+  ultMFC = Math.min(0.68, 0.20 + round*0.055);
+  gs = 'flying';
+}
+
+function onLanded() {
+  // Snap to exact target
+  Mx = ultTX; My = ultTY;
+  shockOn=true; shockX=Mx; shockY=My; shockR=10;
+  shakeT=300; shakeA=7;
+  addParts(Mx, My, '#7caad0', 24, 6);
+
+  const dx = Mx-Px, dy = My-Py;
+  const hit = Math.sqrt(dx*dx + dy*dy) < HIT_DIST;
+
+  if (hit) {
+    lives--; Pha=1;
+    addParts(Px, Py, '#ef5350', 22, 5);
+    if (lives <= 0) { gs='over'; setTimeout(()=>showResult(false), 700); return; }
+  } else {
+    score += 100 + round*25; round++;
+  }
+
+  gs = 'landed';
+  postTimer = 1200;
+}
+
+function beginWait() {
+  Mx = 55 + Math.random()*120; My = LANE + (-38+Math.random()*76);
+  Px = W-90 - Math.random()*110; Py = LANE + (-38+Math.random()*76);
+  waitDur  = 1000 + Math.random()*4000;
+  waitTimer = 0;
+  wuDur    = 300 + Math.random()*650;
+  wuTimer  = 0;
+  gs = 'waiting';
+}
+
+// ─── main loop ────────────────────────────────────────────
+function loop(ts) {
+  const dt = Math.min(ts - lastT, 50); lastT = ts;
+
+  // always update regardless of gs
+  fcd  = Math.max(0, fcd - dt);
+  Pfa  = Math.max(0, Pfa - 0.045);
+  Pha  = Math.max(0, Pha - 0.03);
+  parts = parts.filter(p => p.life > 0);
+  parts.forEach(p => { p.x+=p.vx; p.y+=p.vy; p.vy+=.08; p.life-=p.dec; });
+  Pfp   = Pfp.filter(p => p.life > 0);
+  Pfp.forEach(p => { p.x+=p.vx; p.y+=p.vy; p.life-=p.dec; });
+  Mfp   = Mfp.filter(p => p.life > 0);
+  Mfp.forEach(p => { p.x+=p.vx; p.y+=p.vy; p.life-=p.dec; });
+  rings = rings.filter(r => r.a > 0);
+  rings.forEach(r => { r.r+=5; r.a-=.06; });
+  trail = trail.filter(t => t.life > 0);
+  trail.forEach(t => t.life -= .05);
+  if (shockOn) { shockR+=6; if (shockR>=150) shockOn=false; }
+  if (shakeT > 0) shakeT -= dt;
+
+  // ── state machine ──
+  if (gs === 'waiting') {
+    waitTimer += dt;
+    if (waitTimer >= waitDur) {
+      wuTimer += dt;
+      if (wuTimer >= wuDur) launchFlight();
+    }
+  }
+
+  if (gs === 'flying') {
+    ultT += dt;
+
+    // lerp malphite from sx/sy to tx/ty
+    const progress = Math.min(ultT / ultDur, 1);
+    Mx = ultSX + (ultTX - ultSX) * progress;
+    My = ultSY + (ultTY - ultSY) * progress;
+
+    // maybe malf flashes (25%–60% of flight)
+    if (!ultMF && progress > 0.25 && progress < 0.60) {
+      if (Math.random() < ultMFC * (dt/1000) * 2.0) doMalfFlash();
+    }
+
+    if (Math.random() < 0.45) trail.push({ x:Mx, y:My, life:1 });
+
+    if (progress >= 1) onLanded();
+  }
+
+  if (gs === 'landed') {
+    postTimer -= dt;
+    if (postTimer <= 0) beginWait();
+  }
+
+  // ── render ──
+  cx.save();
+  if (shakeT > 0) {
+    const s = shakeA * (shakeT/300);
+    cx.translate((Math.random()-.5)*s, (Math.random()-.5)*s);
+  }
+
+  cx.drawImage(bgC, 0, 0);
+
+  // windup pulse on malf (only after wait expires, no target shown)
+  if (gs === 'waiting' && waitTimer >= waitDur) {
+    const pct = Math.min(wuTimer / wuDur, 1);
+    cx.save();
+    cx.strokeStyle=`rgba(255,65,65,${0.18+pct*.52})`;
+    cx.lineWidth=2; cx.shadowColor='#ff4040'; cx.shadowBlur=7*pct;
+    cx.beginPath(); cx.arc(Mx,My,MR+5+pct*5,0,Math.PI*2); cx.stroke();
+    cx.restore();
+  }
+
+  // trail
+  trail.forEach(t => {
+    cx.save(); cx.globalAlpha=t.life*.33; cx.fillStyle='#6a9ac0';
+    cx.shadowColor='#aad0f0'; cx.shadowBlur=4;
+    cx.beginPath(); cx.arc(t.x,t.y,Math.max(0,MR*.46*t.life),0,Math.PI*2); cx.fill(); cx.restore();
+  });
+
+  // shockwave
+  if (shockOn) {
+    const a = 0.78*(1-shockR/150);
+    cx.save(); cx.globalAlpha=a;
+    cx.strokeStyle='#8ab4cc'; cx.lineWidth=3;
+    cx.shadowColor='#b0d4e8'; cx.shadowBlur=10;
+    cx.beginPath(); cx.ellipse(shockX,shockY,Math.max(0,shockR),Math.max(0,shockR*.42),0,0,Math.PI*2);
+    cx.stroke(); cx.restore();
+  }
+
+  // burst particles
+  parts.forEach(p => {
+    cx.save(); cx.globalAlpha=p.life; cx.fillStyle=p.col;
+    cx.shadowColor=p.col; cx.shadowBlur=4;
+    cx.beginPath(); cx.arc(p.x,p.y,Math.max(0,p.r),0,Math.PI*2); cx.fill(); cx.restore();
+  });
+
+  // flash rings
+  rings.forEach(r => {
+    cx.save(); cx.globalAlpha=r.a; cx.strokeStyle='#c8a03c'; cx.lineWidth=2;
+    cx.shadowColor='#c8a03c'; cx.shadowBlur=9;
+    cx.beginPath(); cx.arc(r.x,r.y,Math.max(0,r.r),0,Math.PI*2); cx.stroke(); cx.restore();
+  });
+
+  drawMalf(Mx, My, gs === 'flying');
+  drawPreview();
+  drawPlayer(Px, Py);
+
+  if (Pha > 0) {
+    cx.fillStyle=`rgba(239,83,80,${Pha*.28})`;
+    cx.fillRect(-10,-10,W+20,H+20);
+  }
+
+  cx.restore();
+  updateHUD();
+  requestAnimationFrame(loop);
+}
+
+// ─── HUD ──────────────────────────────────────────────────
+function updateHUD() {
+  document.getElementById('sv').textContent = score;
+  document.getElementById('rv').textContent = round;
+  for (let i=1;i<=3;i++)
+    document.getElementById('p'+i).classList.toggle('off', i>lives);
+
+  const ratio = Math.min(fcd/FLASH_CD, 1);
+  const box  = document.getElementById('fb');
+  const fill = document.getElementById('fc');
+  const num  = document.getElementById('fn');
+
+  if (ratio <= 0) {
+    box.className = (gs === 'flying') ? '' : 'dim';
+    fill.style.height='0%'; num.textContent='';
+  } else {
+    box.className='off';
+    fill.style.height=(ratio*100)+'%';
+    num.textContent=(fcd/1000).toFixed(1);
+  }
+}
+
+// ─── input ────────────────────────────────────────────────
+cv.addEventListener('mousemove', e => {
+  const r = cv.getBoundingClientRect();
+  mouse.x = e.clientX - r.left;
+  mouse.y = e.clientY - r.top;
+});
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'f' || e.key === 'F') {
+    doFlash();
+    const b = document.getElementById('fb');
+    b.style.transform='scale(0.86)';
+    setTimeout(()=>b.style.transform='',100);
+  }
+});
+
+// ─── start / result ───────────────────────────────────────
+function startGame() {
+  document.getElementById('ov').style.display='none';
+  lives=3; score=0; round=1; fcd=0;
+  Px=W-100; Py=LANE; Pfa=0; Pha=0;
+  Mx=80; My=LANE;
+  parts=[]; rings=[]; trail=[]; Pfp=[]; Mfp=[];
+  shockOn=false; shakeT=0;
+  gs='waiting'; waitDur=600; waitTimer=0;
+  wuDur=300+Math.random()*500; wuTimer=0;
+  lastT=performance.now();
+  requestAnimationFrame(loop);
+}
+
+function showResult(win) {
+  const ov=document.getElementById('ov');
+  ov.style.display='flex';
+  ov.innerHTML=`
+    <h1>FLASH DODGE</h1>
+    <div class="${win?'rw':'rl'}">${win?'🏆 SURVIVE':'💀 DEFEATED'}</div>
+    <div class="desc" style="font-family:'Noto Sans KR',sans-serif">
+      점수 <b>${score}</b> &nbsp;·&nbsp; 라운드 <b>${round-1}</b>
+    </div>
+    <button id="btn" onclick="startGame()">RETRY</button>
+  `;
+}
+
+// ─── initial render ───────────────────────────────────────
+Px=W-100; Py=LANE; Pfa=0; Pha=0; Mx=80; My=LANE;
+Pfp=[]; Mfp=[]; parts=[]; rings=[]; trail=[];
+cx.drawImage(bgC, 0, 0);
+drawMalf(Mx, My, false);
+drawPlayer(Px, Py);
+</script>
+</body>
+</html>
