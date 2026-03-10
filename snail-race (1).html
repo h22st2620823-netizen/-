@@ -1,0 +1,643 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>달팽이 레이싱 🐌</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Jua&family=Black+Han+Sans&display=swap');
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'Jua', sans-serif;
+    overflow: hidden;
+    height: 100vh;
+    width: 100vw;
+    user-select: none;
+  }
+
+  /* ── 풀밭 배경 ── */
+  #bg {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    background: linear-gradient(
+      180deg,
+      #c8eaff 0%,
+      #a8d8f0 28%,
+      #cff0a0 50%,
+      #87c55f 50%,
+      #5fa838 100%
+    );
+  }
+
+  .cloud {
+    position: absolute;
+    background: white;
+    border-radius: 50px;
+    opacity: 0.88;
+    animation: floatCloud linear infinite;
+  }
+  @keyframes floatCloud {
+    from { transform: translateX(-220px); }
+    to   { transform: translateX(110vw); }
+  }
+
+  .grass-blade {
+    position: absolute;
+    bottom: 0;
+    width: 5px;
+    background: linear-gradient(180deg, #3d9020, #7aba3a);
+    border-radius: 4px 4px 0 0;
+    transform-origin: bottom center;
+    animation: sway var(--sw) ease-in-out infinite alternate;
+  }
+  .flower {
+    position: absolute;
+    bottom: 2px;
+    transform-origin: bottom center;
+    animation: sway var(--sw) ease-in-out infinite alternate;
+  }
+  @keyframes sway {
+    from { transform: rotate(-7deg); }
+    to   { transform: rotate(7deg); }
+  }
+
+  /* ── 게임 레이아웃 ── */
+  #game {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 14px 16px 10px;
+    gap: 10px;
+  }
+
+  #title {
+    font-family: 'Black Han Sans', sans-serif;
+    font-size: 1.9rem;
+    color: #1e4400;
+    text-shadow: 2px 2px 0 #ffffffbb;
+    letter-spacing: 3px;
+    flex-shrink: 0;
+  }
+
+  /* ── 게이지 ── */
+  #gauge-container { width: 90%; max-width: 700px; flex-shrink: 0; }
+
+  #gauge-label {
+    display: flex;
+    justify-content: space-between;
+    color: #2a4a00;
+    font-size: 0.82rem;
+    margin-bottom: 4px;
+  }
+  #gauge-label span:last-child { color: #bb2200; font-weight: bold; }
+
+  #gauge-track {
+    width: 100%;
+    height: 20px;
+    background: rgba(255,255,255,0.5);
+    border-radius: 12px;
+    border: 2px solid rgba(80,140,20,0.45);
+    overflow: hidden;
+    position: relative;
+    box-shadow: inset 0 2px 4px rgba(0,0,0,0.12);
+  }
+
+  #gauge-fill {
+    height: 100%;
+    width: 0%;
+    border-radius: 12px;
+    background: linear-gradient(90deg, #55dd33, #ffdd00, #ff4400);
+    transition: width 0.12s;
+  }
+  #gauge-fill.danger { animation: pulseDanger 0.35s infinite alternate; }
+  @keyframes pulseDanger {
+    from { filter: brightness(1); }
+    to   { filter: brightness(1.5) drop-shadow(0 0 6px #ff4400); }
+  }
+
+  #gauge-skull {
+    position: absolute;
+    right: 6px; top: 50%;
+    transform: translateY(-50%);
+    font-size: 13px;
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+
+  /* ── 트랙 ── */
+  #track-container {
+    width: 90%; max-width: 700px;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    justify-content: center;
+  }
+
+  .lane {
+    position: relative;
+    height: 90px;
+    background: linear-gradient(180deg, #eaf8c8, #d2eeaa);
+    border-radius: 18px;
+    border: 3px solid #7aba3a;
+    overflow: hidden;
+    box-shadow: 0 4px 14px rgba(0,0,0,0.13), inset 0 1px 0 #ffffffaa;
+  }
+  .lane::before {
+    content: '';
+    position: absolute; inset: 0;
+    background: repeating-linear-gradient(
+      90deg, transparent, transparent 58px,
+      rgba(100,160,40,0.18) 58px, rgba(100,160,40,0.18) 60px
+    );
+    pointer-events: none;
+  }
+  .lane::after {
+    content: '';
+    position: absolute;
+    bottom: 0; left: 0; right: 0;
+    height: 16px;
+    background: linear-gradient(180deg, transparent, rgba(140,90,30,0.14));
+    border-radius: 0 0 16px 16px;
+    pointer-events: none;
+  }
+
+  .lane-label {
+    position: absolute;
+    left: 10px; top: 50%;
+    transform: translateY(-50%);
+    font-size: 0.72rem;
+    color: rgba(40,80,10,0.45);
+    z-index: 2;
+  }
+
+  .finish-line {
+    position: absolute;
+    right: 46px; top: 0; bottom: 0;
+    width: 5px;
+    background: repeating-linear-gradient(
+      180deg, #222 0px, #222 8px, #fff 8px, #fff 16px
+    );
+    z-index: 3;
+  }
+  .finish-flag {
+    position: absolute;
+    right: 50px; top: 3px;
+    font-size: 18px; z-index: 4;
+  }
+
+  .snail {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    font-size: 42px;
+    z-index: 4;
+    filter: drop-shadow(1px 3px 4px rgba(0,0,0,0.22));
+  }
+  .snail.bounce { animation: snailBounce 0.22s ease-out; }
+  @keyframes snailBounce {
+    0%  { transform: translateY(-50%) scale(1); }
+    40% { transform: translateY(-64%) scale(1.13); }
+    100%{ transform: translateY(-50%) scale(1); }
+  }
+
+  /* ── 정보 ── */
+  #speed-display {
+    text-align: center;
+    color: #1e4400;
+    font-size: 0.82rem;
+    flex-shrink: 0;
+    background: rgba(255,255,255,0.5);
+    border-radius: 20px;
+    padding: 3px 18px;
+    border: 1px solid rgba(90,150,30,0.35);
+  }
+  #speed-display span { color: #0d3300; font-size: 1rem; font-weight: bold; }
+
+  #click-hint {
+    text-align: center;
+    color: #2a4a00bb;
+    font-size: 0.88rem;
+    flex-shrink: 0;
+    animation: fadeHint 1.8s infinite alternate;
+  }
+  @keyframes fadeHint {
+    from { opacity: 0.4; } to { opacity: 0.9; }
+  }
+
+  /* ── 파티클 ── */
+  .particle {
+    position: fixed;
+    pointer-events: none;
+    font-size: 1.1rem;
+    animation: floatUp 0.7s ease-out forwards;
+    z-index: 100;
+  }
+  @keyframes floatUp {
+    0%  { transform: translateY(0) scale(1); opacity: 1; }
+    100%{ transform: translateY(-55px) scale(0.4); opacity: 0; }
+  }
+
+  /* ── 오버레이 ── */
+  #overlay {
+    position: fixed; inset: 0;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    gap: 18px; z-index: 500;
+    opacity: 0; pointer-events: none;
+    transition: opacity 0.4s;
+  }
+  #overlay.show {
+    opacity: 1; pointer-events: all;
+    background: rgba(10,40,0,0.80);
+    backdrop-filter: blur(6px);
+  }
+  #overlay-emoji { font-size: 5rem; animation: popIn 0.45s cubic-bezier(0.34,1.56,0.64,1); }
+  @keyframes popIn {
+    from { transform: scale(0); } to { transform: scale(1); }
+  }
+  #overlay-title {
+    font-family: 'Black Han Sans', sans-serif;
+    font-size: 3.4rem;
+    text-shadow: 0 0 30px currentColor;
+    animation: popIn 0.45s 0.1s both cubic-bezier(0.34,1.56,0.64,1);
+  }
+  #overlay-title.win  { color: #ffe066; }
+  #overlay-title.lose { color: #ff6688; }
+  #overlay-title.dead { color: #ff9944; }
+  #overlay-sub {
+    font-size: 1rem; color: rgba(255,255,255,0.65);
+    animation: popIn 0.45s 0.2s both cubic-bezier(0.34,1.56,0.64,1);
+  }
+
+  /* ── 카운트다운 ── */
+  #countdown {
+    position: fixed; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    z-index: 400; pointer-events: none; opacity: 0;
+  }
+  #countdown-text {
+    font-family: 'Black Han Sans', sans-serif;
+    font-size: 8rem; color: #1e4400;
+    text-shadow: 3px 3px 0 #ffffffcc, 0 0 40px #88ff44;
+  }
+  @keyframes countPop {
+    0%  { transform: scale(2.2); opacity: 0; }
+    30% { transform: scale(1);   opacity: 1; }
+    70% { transform: scale(1);   opacity: 1; }
+    100%{ transform: scale(0.5); opacity: 0; }
+  }
+
+  .trail {
+    position: absolute; top: 50%;
+    transform: translateY(-50%);
+    font-size: 16px; opacity: 0;
+    animation: trailFade 0.55s ease-out forwards;
+    z-index: 3; pointer-events: none;
+  }
+  @keyframes trailFade {
+    0%  { opacity: 0.55; transform: translateY(-50%) scale(1); }
+    100%{ opacity: 0;    transform: translateY(-50%) scale(0.5) translateX(-14px); }
+  }
+
+  #gauge-crack {
+    position: fixed; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 3rem; opacity: 0; pointer-events: none; z-index: 200;
+  }
+  @keyframes crackFlash {
+    0%  { opacity: 1; transform: scale(1.8); }
+    100%{ opacity: 0; transform: scale(1); }
+  }
+</style>
+</head>
+<body>
+
+<div id="bg"></div>
+<div id="gauge-crack">💥</div>
+
+<div id="game">
+  <div id="title">🐌 달팽이 레이싱</div>
+
+  <div id="gauge-container">
+    <div id="gauge-label">
+      <span>⚡ 과부하 게이지</span>
+      <span>☠️ 100% = 사망!</span>
+    </div>
+    <div id="gauge-track">
+      <div id="gauge-fill"></div>
+      <div id="gauge-skull">💀</div>
+    </div>
+  </div>
+
+  <div id="speed-display">
+    클릭: <span id="click-val">0</span> &nbsp;|&nbsp; 속도: <span id="speed-val">0.0</span>
+  </div>
+
+  <div id="track-container">
+    <div class="lane" id="player-lane">
+      <span class="lane-label">나</span>
+      <div class="finish-line"></div>
+      <div class="finish-flag">🏁</div>
+      <div class="snail" id="player-snail">🐌</div>
+    </div>
+    <div class="lane" id="enemy-lane">
+      <span class="lane-label">상대</span>
+      <div class="finish-line"></div>
+      <div class="finish-flag">🏁</div>
+      <div class="snail" id="enemy-snail">🐌</div>
+    </div>
+  </div>
+
+  <div id="click-hint">마우스를 클릭해서 달팽이를 움직이세요! 🖱️</div>
+</div>
+
+<div id="overlay">
+  <div id="overlay-emoji"></div>
+  <div id="overlay-title"></div>
+  <div id="overlay-sub">클릭하면 다시 시작!</div>
+</div>
+
+<div id="countdown"><div id="countdown-text"></div></div>
+
+<script>
+// ── 배경 생성 ──────────────────────────────────
+const bg = document.getElementById('bg');
+
+// 구름
+[{w:130,h:38,top:'7%',dur:'32s',delay:'0s'},
+ {w:85, h:26,top:'15%',dur:'45s',delay:'-18s'},
+ {w:155,h:44,top:'4%',dur:'38s',delay:'-10s'}
+].forEach(c => {
+  const el = document.createElement('div');
+  el.className = 'cloud';
+  el.style.cssText = `width:${c.w}px;height:${c.h}px;top:${c.top};left:-220px;animation-duration:${c.dur};animation-delay:${c.delay};`;
+  bg.appendChild(el);
+});
+
+// 풀 & 꽃
+const flowers = ['🌸','🌼','🌻','🌺','🍀','🌷'];
+for (let i = 0; i < 36; i++) {
+  const isFlower = Math.random() < 0.22;
+  const el = document.createElement('div');
+  if (isFlower) {
+    el.className = 'flower';
+    el.textContent = flowers[Math.floor(Math.random() * flowers.length)];
+    el.style.cssText = `left:${Math.random()*100}%;--sw:${(Math.random()*1.5+1.1).toFixed(1)}s;font-size:${(Math.random()*0.5+0.75).toFixed(1)}rem;animation-delay:${(Math.random()).toFixed(1)}s;`;
+  } else {
+    el.className = 'grass-blade';
+    const h = Math.random() * 22 + 8;
+    el.style.cssText = `left:${Math.random()*100}%;height:${h}px;--sw:${(Math.random()+0.9).toFixed(1)}s;animation-delay:${(Math.random()).toFixed(1)}s;`;
+  }
+  bg.appendChild(el);
+}
+
+// ── 게임 상태 ──────────────────────────────────
+let state = 'over';
+let playerPos = 0, enemyPos = 0;
+let playerSpeed = 0, enemySpeed = 0;
+let gauge = 0, totalClicks = 0, lastClickTime = 0;
+let animFrame = null, gaugeDecayInterval = null, lastTime = 0;
+
+// 속도 상수 (달팽이답게 느림)
+const PLAYER_BOOST     = 7;    // 클릭당 속도 증가
+const PLAYER_MAX       = 38;   // 최대 속도 px/s
+const PLAYER_DECAY     = 5;    // 속도 감소 px/s²
+const ENEMY_BASE       = 14;   // 상대 기본 속도 (항상 이 정도는 움직임)
+const ENEMY_MAX        = 42;   // 상대 최대 속도
+const TRACK_START      = 28;
+const FINISH_T         = 0.88;
+
+// 게이지 (더 어렵게 - 증가 빠르고 감소 느림)
+const G_FAST   = 25;   // < 80ms 연타
+const G_MED    = 14;   // < 150ms
+const G_SLOW   = 7;    // < 260ms
+const G_NORMAL = 3;
+const G_DECAY  = 0.5;  // 100ms마다 감소 (매우 느리게 빠짐)
+
+const playerSnail  = document.getElementById('player-snail');
+const enemySnail   = document.getElementById('enemy-snail');
+const gaugeFill    = document.getElementById('gauge-fill');
+const gaugeSkull   = document.getElementById('gauge-skull');
+const speedVal     = document.getElementById('speed-val');
+const clickVal     = document.getElementById('click-val');
+const overlay      = document.getElementById('overlay');
+const overlayEmoji = document.getElementById('overlay-emoji');
+const overlayTitle = document.getElementById('overlay-title');
+const countdown    = document.getElementById('countdown');
+const countdownText= document.getElementById('countdown-text');
+const gaugeCrack   = document.getElementById('gauge-crack');
+const playerLane   = document.getElementById('player-lane');
+const enemyLane    = document.getElementById('enemy-lane');
+
+function resetGame() {
+  playerPos = enemyPos = playerSpeed = enemySpeed = gauge = totalClicks = lastClickTime = 0;
+  playerSnail.style.left = enemySnail.style.left = TRACK_START + 'px';
+  playerSnail.classList.remove('bounce');
+  gaugeFill.style.width = '0%';
+  gaugeFill.classList.remove('danger');
+  gaugeSkull.style.opacity = '0';
+  speedVal.textContent = '0.0';
+  clickVal.textContent = '0';
+  overlay.classList.remove('show');
+  document.getElementById('click-hint').style.opacity = '1';
+  clearInterval(gaugeDecayInterval);
+  if (animFrame) cancelAnimationFrame(animFrame);
+}
+
+function startCountdown() {
+  state = 'countdown';
+  let count = 3;
+  countdown.style.opacity = '1';
+  const tick = () => {
+    countdownText.style.animation = 'none';
+    void countdownText.offsetWidth;
+    countdownText.style.animation = 'countPop 0.9s forwards';
+    if (count > 0) { countdownText.textContent = count--; setTimeout(tick, 900); }
+    else {
+      countdownText.textContent = 'GO! 🌿';
+      setTimeout(() => { countdown.style.opacity = '0'; startRace(); }, 700);
+    }
+  };
+  tick();
+}
+
+function startRace() {
+  state = 'playing';
+  document.getElementById('click-hint').style.opacity = '0';
+  gaugeDecayInterval = setInterval(() => {
+    if (state !== 'playing') return;
+    gauge = Math.max(0, gauge - G_DECAY);
+    updateGauge();
+  }, 100);
+  lastTime = 0;
+  animFrame = requestAnimationFrame(loop);
+}
+
+function loop(ts) {
+  if (state !== 'playing') return;
+  const dt = Math.min((ts - lastTime) / 1000, 0.08);
+  lastTime = ts;
+
+  playerSpeed = Math.max(0, playerSpeed - PLAYER_DECAY * dt);
+
+  const targetEnemy = Math.min(ENEMY_BASE + totalClicks * 1.2, ENEMY_MAX);
+  enemySpeed += (targetEnemy - enemySpeed) * dt * 0.35;
+  enemySpeed = Math.max(ENEMY_BASE * 0.8, enemySpeed + (Math.random() - 0.5) * 1.5);
+
+  playerPos += playerSpeed * dt;
+  enemyPos  += enemySpeed  * dt;
+
+  const laneW    = playerLane.offsetWidth;
+  const finishPx = laneW * FINISH_T - TRACK_START;
+
+  playerSnail.style.left = (TRACK_START + Math.min(playerPos, finishPx + 40)) + 'px';
+  enemySnail.style.left  = (TRACK_START + Math.min(enemyPos,  finishPx + 40)) + 'px';
+  speedVal.textContent   = playerSpeed.toFixed(1);
+
+  if (playerSpeed > 18 && Math.random() < 0.18) spawnTrail(playerLane, TRACK_START + playerPos);
+  if (enemySpeed  > 14 && Math.random() < 0.14) spawnTrail(enemyLane,  TRACK_START + enemyPos);
+
+  if (playerPos >= finishPx) { endGame('win');  return; }
+  if (enemyPos  >= finishPx) { endGame('lose'); return; }
+
+  animFrame = requestAnimationFrame(loop);
+}
+
+document.addEventListener('click', e => {
+  if (state === 'over' && overlayTitle.textContent === '달팽이 레이싱') {
+    resetGame(); startCountdown(); return;
+  }
+  if (state !== 'playing') return;
+
+  const now = Date.now();
+  const diff = now - lastClickTime;
+  lastClickTime = now;
+
+  spawnParticle(e.clientX, e.clientY);
+
+  let inc = G_NORMAL;
+  if      (diff < 80)  inc = G_FAST;
+  else if (diff < 150) inc = G_MED;
+  else if (diff < 260) inc = G_SLOW;
+
+  gauge = Math.min(100, gauge + inc);
+  updateGauge();
+  if (gauge >= 100) { endGame('dead'); return; }
+
+  const boost = PLAYER_BOOST * (1 - gauge / 180);
+  playerSpeed = Math.min(PLAYER_MAX, playerSpeed + boost);
+
+  totalClicks++;
+  clickVal.textContent = totalClicks;
+
+  playerSnail.classList.remove('bounce');
+  void playerSnail.offsetWidth;
+  playerSnail.classList.add('bounce');
+});
+
+function updateGauge() {
+  gaugeFill.style.width = gauge + '%';
+  if (gauge > 75) {
+    gaugeFill.classList.add('danger');
+    gaugeSkull.style.opacity = ((gauge - 75) / 25).toFixed(2);
+  } else {
+    gaugeFill.classList.remove('danger');
+    gaugeSkull.style.opacity = '0';
+  }
+}
+
+function endGame(type) {
+  state = 'over';
+  clearInterval(gaugeDecayInterval);
+  if (animFrame) cancelAnimationFrame(animFrame);
+  setTimeout(() => {
+    overlay.classList.add('show');
+    if (type === 'win') {
+      overlayEmoji.textContent = '🏆';
+      overlayTitle.textContent = '승리!';
+      overlayTitle.className = 'win'; overlayTitle.id = 'overlay-title';
+      launchConfetti();
+    } else if (type === 'lose') {
+      overlayEmoji.textContent = '😢';
+      overlayTitle.textContent = '패배...';
+      overlayTitle.className = 'lose'; overlayTitle.id = 'overlay-title';
+    } else {
+      overlayEmoji.textContent = '💀';
+      overlayTitle.textContent = '사망!';
+      overlayTitle.className = 'dead'; overlayTitle.id = 'overlay-title';
+      gaugeCrack.style.animation = 'none';
+      void gaugeCrack.offsetWidth;
+      gaugeCrack.style.animation = 'crackFlash 0.55s ease-out forwards';
+    }
+    let sec = 3;
+    const subEl = document.getElementById('overlay-sub');
+    subEl.textContent = `${sec}초 후 자동 시작...`;
+    const ticker = setInterval(() => {
+      sec--;
+      if (sec > 0) {
+        subEl.textContent = `${sec}초 후 자동 시작...`;
+      } else {
+        clearInterval(ticker);
+        resetGame();
+        startCountdown();
+      }
+    }, 1000);
+  }, 120);
+}
+
+function spawnParticle(x, y) {
+  const pool = ['🌿','💚','✨','🍃','🌱'];
+  const el = document.createElement('div');
+  el.className = 'particle';
+  el.textContent = pool[Math.floor(Math.random() * pool.length)];
+  el.style.left = (x + (Math.random() - 0.5) * 22) + 'px';
+  el.style.top  = y + 'px';
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 700);
+}
+
+function spawnTrail(lane, x) {
+  const el = document.createElement('div');
+  el.className = 'trail';
+  el.textContent = '🟢';
+  el.style.left = (x - 14) + 'px';
+  lane.appendChild(el);
+  setTimeout(() => el.remove(), 550);
+}
+
+function launchConfetti() {
+  const pool = ['🎉','🌟','✨','🏆','🎊','🌸','🍀'];
+  for (let i = 0; i < 22; i++) {
+    setTimeout(() => {
+      const el = document.createElement('div');
+      el.className = 'particle';
+      el.textContent = pool[Math.floor(Math.random() * pool.length)];
+      el.style.left = (Math.random() * 100) + 'vw';
+      el.style.top  = (Math.random() * 60 + 20) + 'vh';
+      el.style.fontSize = (Math.random() * 1.4 + 0.9) + 'rem';
+      el.style.animationDuration = (Math.random() * 0.6 + 0.5) + 's';
+      document.body.appendChild(el);
+      setTimeout(() => el.remove(), 1100);
+    }, i * 70);
+  }
+}
+
+// 초기 타이틀
+overlay.classList.add('show');
+overlayEmoji.textContent = '🐌';
+overlayTitle.textContent = '달팽이 레이싱';
+overlayTitle.className = 'win';
+overlayTitle.id = 'overlay-title';
+document.getElementById('overlay-sub').textContent = '클릭해서 시작!';
+</script>
+</body>
+</html>
